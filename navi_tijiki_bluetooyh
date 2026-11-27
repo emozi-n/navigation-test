@@ -208,7 +208,8 @@
     </div>
     <div class="logBox" id="bleLog"><div>未接続</div></div>
     <div class="hint">
-      サービス/キャラクタリスティックの UUID はファームウェア側に合わせて <code>BLE_SERVICE_UUID</code> / <code>BLE_CHAR_UUID</code>(スクリプト冒頭)を書き換えてください。現状はスタブとして、計算したズレ角度と振動強度を <code>VIBRATE</code> / <code>STOP</code> の文字列で送信します。GPS付き親機がある場合は、緯度経度をこの経路で受信し 02 の欄へ流し込む形に拡張できます。
+      GPSから計算した目的地方位を、Bluetooth経由で子機へ送信します。
+      子機側ではBMM150で現在の方位を取得し、目的地方位との差を計算してHapStakを制御します。
     </div>
   </section>
 
