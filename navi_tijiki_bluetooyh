@@ -170,12 +170,10 @@
     <h2><span class="n">01</span>センサー許可</h2>
     <div class="btnRow">
       <button class="primary" id="btnStart">位置情報を開始</button>
-      <button class="ghost" id="btnVibeTest">振動テスト</button>
+      
     </div>
     <div class="hint">
-      <div class="hint">
-        GPSで現在地を取得します。現在向いている方角は、Bluetooth接続した子機の3軸地磁気センサーで取得します。
-      </div>
+      GPSで現在地を取得します。現在向いている方角は、Bluetooth接続した子機の3軸地磁気センサーで取得します。
     </div>
   </section>
 
@@ -205,9 +203,8 @@
   <section class="panel">
     <h2><span class="n">03</span>親機との通信 (Web Bluetooth・雛形)</h2>
     <div class="btnRow">
-      <button id="btnBleConnect">Bluetoothデバイスに接続</button>
-     
-      <button id="btnBleStop" disabled>振動を停止</button>
+    <button id="btnBleConnect">Bluetoothデバイスに接続</button>
+    <button id="btnBleSend" disabled>目的地方位を送信</button>
     </div>
     <div class="logBox" id="bleLog"><div>未接続</div></div>
     <div class="hint">
@@ -215,21 +212,13 @@
     </div>
   </section>
 
-  <section class="panel">
-    <h2><span class="n">04</span>フィードバック設定</h2>
-    <div class="row">
-      <div style="flex:1">
-        <label>ロック判定の角度幅: <span id="thresholdVal">15</span>°</label>
-        <input type="range" min="3" max="45" value="15" id="thresholdSlider" style="width:100%">
-      </div>
-    </div>
-    <div class="hint">この角度以内を向くと「親機の方を向いた」と判定し、振動(引かれる感覚)が入ります。ズレが小さいほど振動間隔が短くなります。</div>
-  </section>
+ 
 
 </main>
 
 <footer>
-  端末の磁北ずれ・鉄骨や磁性体の影響でコンパス精度が落ちることがあります。実運用ではキャリブレーション(端末を8の字に振る)を促す導線を追加すると安定します。
+  地磁気センサーは、鉄骨や磁性体、モーターなどの影響で方位に誤差が生じる場合があります。
+  実際に使用する際は、センサーの取り付け位置やキャリブレーションを確認してください。
 </footer>
 
 <script>
@@ -257,13 +246,9 @@
     document.getElementById('targetLng').value = initialTargetLng;
   }
   let watchId=null;
-  let bleDevice=null, bleChar=null;
-  let bleServer = null;
-  let vibrationActive=false;
- 
-
-// 方角が急に飛んだときの最大変化量
-const MAX_HEADING_STEP = 30; 
+  let bleDevice=null, 
+  bleChar=null;
+  
 
   //const BLE_SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb'; // ←実機のUUIDに置き換え
   //const BLE_CHAR_UUID    = '0000ffe1-0000-1000-8000-00805f9b34fb'; // ←実機のUUIDに置き換え
@@ -274,16 +259,16 @@ const MAX_HEADING_STEP = 30;
   // ---- DOM ----
   const statusDot = document.getElementById('statusDot');
   const statusText = document.getElementById('statusText');
-  const selfHeadingEl = document.getElementById('selfHeading');
+  //const selfHeadingEl = document.getElementById('selfHeading');
   const bearingEl = document.getElementById('bearing');
   const selfPosEl = document.getElementById('selfPos');
   const distanceEl = document.getElementById('distance');
   const diffDegEl = document.getElementById('diffDeg');
   const needleWrap = document.getElementById('needleWrap');
-  const pullGlow = document.getElementById('pullGlow');
+  //const pullGlow = document.getElementById('pullGlow');
   const tickWrap = document.getElementById('tickWrap');
-  const thresholdSlider = document.getElementById('thresholdSlider');
-  const thresholdVal = document.getElementById('thresholdVal');
+  //const thresholdSlider = document.getElementById('thresholdSlider');
+  //const thresholdVal = document.getElementById('thresholdVal');
   const bleLog = document.getElementById('bleLog');
 
   // ---- ゲージの目盛り描画 ----
@@ -300,35 +285,44 @@ const MAX_HEADING_STEP = 30;
     bleLog.prepend(d);
   }
 
-  function sendBleCommand(command){
-   if (!bleChar || !bleDevice ||
-      !bleDevice.gatt || !bleDevice.gatt.connected) {
-    return;
-  }
-// 前回送信した方位から1度未満の変化なら送信しない
-  if (lastSentBearing !== null &&
-      Math.abs(angleDiff(lastSentBearing, bearing)) < 1) {
+  // ---- 目的地方位を子機へ送信 ----
+async function sendTargetBearing(bearing){
+
+  if(!bleChar || !bleDevice ||
+     !bleDevice.gatt || !bleDevice.gatt.connected){
     return;
   }
 
-   // 前の送信が終わっていない場合は待つ
-  if (sendingBearing) {
+  // 前回送信した方位から1度未満の変化なら送信しない
+  if(lastSentBearing !== null &&
+     Math.abs(angleDiff(lastSentBearing, bearing)) < 1){
+    return;
+  }
+
+  // 前の送信が終わっていなければ今回は送信しない
+  if(sendingBearing){
     return;
   }
 
   sendingBearing = true;
 
+  try{
+    const command = `BEARING:${bearing.toFixed(1)}`;
 
-    try{
-      const payload = new TextEncoder().encode(command);
-      bleChar.writeValue(payload);
-      log(`送信: ${command}`);
-      return true;
-    }catch(e){
-      log('送信失敗: '+e.message);
-      return false;
-    }
+    await bleChar.writeValue(
+      new TextEncoder().encode(command)
+    );
+
+    lastSentBearing = bearing;
+    log(`目的地方位を送信: ${command}`);
+
+  }catch(e){
+    log('方位送信失敗: ' + e.message);
+
+  }finally{
+    sendingBearing = false;
   }
+}
 
 
 
@@ -361,18 +355,19 @@ const MAX_HEADING_STEP = 30;
     return d;
   }
 
-  // ---- メイン更新ループ ----
-  function update(){
-    // ---- メイン更新処理 ----
+ //////
+  // ---- メイン更新処理 ----
 function update(){
 
   if(selfLat == null || selfLng == null){
     return;
   }
 
+  // 現在地を表示
   selfPosEl.textContent =
     `${selfLat.toFixed(6)}, ${selfLng.toFixed(6)}`;
 
+  // 目的地が設定されていない場合
   if(targetLat == null || targetLng == null){
     bearingEl.textContent = '目的地未設定';
     distanceEl.textContent = '--';
@@ -380,296 +375,206 @@ function update(){
     return;
   }
 
-  // 現在地から目的地への方位を計算
+  // 現在地から目的地への方位
   const bearing = bearingTo(
     selfLat, selfLng,
     targetLat, targetLng
   );
 
-  // 目的地までの距離を計算
+  // 目的地までの距離
   const dist = distanceMeters(
     selfLat, selfLng,
     targetLat, targetLng
   );
 
-  // 画面に表示
+  // 方位を表示
   bearingEl.textContent = bearing.toFixed(1) + '°';
 
+  // 距離を表示
   distanceEl.textContent =
     dist < 1000
       ? dist.toFixed(0) + ' m'
       : (dist / 1000).toFixed(2) + ' km';
 
-  // 中央の表示にも目的地方位を表示
+  // 中央の表示と針
   diffDegEl.textContent = bearing.toFixed(0) + '°';
-
-  // 北を0°とした目的地方位を針で表示
   needleWrap.style.transform = `rotate(${bearing}deg)`;
 
   // 子機へ目的地方位を送信
   sendTargetBearing(bearing);
 }
-    if(selfLat==null || selfLng==null){
-      stopHapticFeedback();
-      return;
-    }
-    selfPosEl.textContent = `${selfLat.toFixed(6)}, ${selfLng.toFixed(6)}`;
-
-    if(targetLat==null || targetLng==null){
-      bearingEl.textContent='目的地未設定';
-      distanceEl.textContent='--';
-      diffDegEl.textContent='--°';
-      stopHapticFeedback();
-      return;
-    }
-
-    const bearing = bearingTo(selfLat,selfLng,targetLat,targetLng);
-    const dist = distanceMeters(selfLat,selfLng,targetLat,targetLng);
-    bearingEl.textContent = bearing.toFixed(0)+'°';
-    distanceEl.textContent = dist<1000 ? dist.toFixed(0)+' m' : (dist/1000).toFixed(2)+' km';
-
-    if(selfHeadingDeg==null){
-      diffDegEl.textContent='方位不明';
-      stopHapticFeedback();
-      return;
-    }
-
-    const diff = angleDiff(selfHeadingDeg, bearing); // -180..180、+なら右(時計回り)に回すべき
-    diffDegEl.textContent = (diff>0?'+':'')+diff.toFixed(0)+'°';
-    needleWrap.style.transform = `rotate(${diff}deg)`;
-
-    const threshold = Number(thresholdSlider.value);
-    const aligned = Math.abs(diff) <= threshold;
-    pullGlow.classList.toggle('active', aligned);
-
-    handleHapticFeedback(diff, aligned);
-  }
-
-  // ---- 触覚フィードバック(振動) ----
-  // 実機では、この intensity / interval に相当する値を 03 のBLE送信で子機のアクチュエータへ渡す
-  function handleHapticFeedback(diff, aligned){
-    if(!bleChar || !bleDevice || !bleDevice.gatt || !bleDevice.gatt.connected) return;
-
-    if(!aligned){
-      vibrationSuppressed = false;
-      stopHapticFeedback();
-      return;
-    }
-
-    if(vibrationActive) return;
-
-    const intensity = Math.max(0, 255 - Math.abs(diff) * 10);
-    const now = performance.now();
-    const interval = 1000;
-    if(now - lastVibeTime > interval){
-      if(sendBleCommand(`VIBRATE:${Math.round(intensity)}:${Math.round((diff + 360) % 360)}`)){
-        vibrationActive = true;
-        vibrationSuppressed = false;
-        lastVibeTime = now;
-      }
-    }
-  }
-
   // ---- センサー開始 ----
-  async function startSensors(){
-    // 方位(コンパス)
-    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
-      try{
-        const res = await DeviceOrientationEvent.requestPermission();
-        if(res !== 'granted'){ setStatus(false,'コンパスの許可が必要です'); return; }
-      }catch(e){ setStatus(false,'許可取得に失敗: '+e.message); return; }
-    }
+  // ---- GPS開始 ----
+function startSensors(){
 
-    window.addEventListener('deviceorientationabsolute', onOrientation, true);
-    window.addEventListener('deviceorientation', onOrientation, true);
-
-    // 位置情報
-    if(!navigator.geolocation){ setStatus(false,'この端末は位置情報に対応していません'); return; }
-    if(watchId!=null) navigator.geolocation.clearWatch(watchId);
-    watchId = navigator.geolocation.watchPosition(pos=>{
-      selfLat = pos.coords.latitude;
-      selfLng = pos.coords.longitude;
-      setStatus(true, `GPS取得中 (精度 ±${pos.coords.accuracy.toFixed(0)}m)`);
-      update();
-    }, err=>{
-      setStatus(false, '位置情報エラー: '+err.message);
-    }, { enableHighAccuracy:true, maximumAge:1000, timeout:15000 });
+  if(!navigator.geolocation){
+    setStatus(false, 'この端末は位置情報に対応していません');
+    return;
   }
 
-function onOrientation(e){
-  let heading = null;
-
-  if(typeof e.webkitCompassHeading === 'number'){
-    heading = e.webkitCompassHeading; // iOS: 0=北, 時計回り
-  } else if(e.alpha != null){
-    // Android等
-    heading = (360 - e.alpha) % 360;
+  if(watchId != null){
+    navigator.geolocation.clearWatch(watchId);
   }
 
-  if(heading == null || !Number.isFinite(heading)) return;
+  watchId = navigator.geolocation.watchPosition(pos => {
 
-  // --------------------------------
-  // 急激な角度変化をチェック
-  // --------------------------------
-  if(selfHeadingDeg != null){
+    selfLat = pos.coords.latitude;
+    selfLng = pos.coords.longitude;
 
-    // 角度差を -180 ～ +180 にする
-    let step = heading - selfHeadingDeg;
+    setStatus(
+      true,
+      `GPS取得中 (精度 ±${pos.coords.accuracy.toFixed(0)}m)`
+    );
 
-    if(step > 180){
-      step -= 360;
-    }
+    update();
 
-    if(step < -180){
-      step += 360;
-    }
+  }, err => {
 
-    // 一度に30°以上飛んだ場合は採用しない
-    if(Math.abs(step) > MAX_HEADING_STEP){
-      return;
-    }
-  }
+    setStatus(false, '位置情報エラー: ' + err.message);
 
-  // --------------------------------
-  // 0°と360°の境目を考慮して平均する
-  // --------------------------------
-  const rad = heading * Math.PI / 180;
-
-  headingHistory.push({
-    sin: Math.sin(rad),
-    cos: Math.cos(rad)
+  }, {
+    enableHighAccuracy: true,
+    maximumAge: 1000,
+    timeout: 15000
   });
-
-  // 最新10個だけ残す
-  if(headingHistory.length > HEADING_SAMPLES){
-    headingHistory.shift();
-  }
-
-  // 平均した方向を計算
-  let sinSum = 0;
-  let cosSum = 0;
-
-  for(const h of headingHistory){
-    sinSum += h.sin;
-    cosSum += h.cos;
-  }
-
-  let smoothedHeading =
-    Math.atan2(sinSum, cosSum) * 180 / Math.PI;
-
-  if(smoothedHeading < 0){
-    smoothedHeading += 360;
-  }
-
-  selfHeadingDeg = smoothedHeading;
-
-  selfHeadingEl.textContent =
-    smoothedHeading.toFixed(0) + '°';
-
-  update();
 }
 
-  // ---- UIイベント ----
-  document.getElementById('btnStart').addEventListener('click', startSensors);
+//////
 
-  document.getElementById('btnVibeTest').addEventListener('click', ()=>{
-    if('vibrate' in navigator){ navigator.vibrate([80,60,80]); }
-    else alert('この端末/ブラウザは振動APIに対応していません');
-  });
+   // ---- UIイベント ----
 
-  document.getElementById('btnUseCurrentAsTarget').addEventListener('click', ()=>{
-    if(selfLat==null){ alert('先に 01 でセンサーを開始してください'); return; }
-    targetLat=selfLat; targetLng=selfLng;
-    document.getElementById('targetLat').value=selfLat.toFixed(6);
-    document.getElementById('targetLng').value=selfLng.toFixed(6);
+// GPS開始
+document.getElementById('btnStart')
+  .addEventListener('click', startSensors);
+
+// 現在地を目的地に設定（動作確認用）
+document.getElementById('btnUseCurrentAsTarget')
+  .addEventListener('click', () => {
+
+    if(selfLat == null){
+      alert('先に位置情報を開始してください');
+      return;
+    }
+
+    targetLat = selfLat;
+    targetLng = selfLng;
+
+    document.getElementById('targetLat').value =
+      selfLat.toFixed(6);
+
+    document.getElementById('targetLng').value =
+      selfLng.toFixed(6);
+
+    lastSentBearing = null;
     update();
   });
 
-  document.getElementById('btnSetTarget').addEventListener('click', ()=>{
-    const la=parseFloat(document.getElementById('targetLat').value);
-    const ln=parseFloat(document.getElementById('targetLng').value);
-    if(isNaN(la)||isNaN(ln)){ alert('緯度経度を入力してください'); return; }
-    targetLat=la; targetLng=ln;
+// 入力した座標を目的地に設定
+document.getElementById('btnSetTarget')
+  .addEventListener('click', () => {
+
+    const la = parseFloat(
+      document.getElementById('targetLat').value
+    );
+
+    const ln = parseFloat(
+      document.getElementById('targetLng').value
+    );
+
+    if(!Number.isFinite(la) || !Number.isFinite(ln) ||
+       la < -90 || la > 90 ||
+       ln < -180 || ln > 180){
+      alert('正しい緯度・経度を入力してください');
+      return;
+    }
+
+    targetLat = la;
+    targetLng = ln;
+
+    lastSentBearing = null;
     update();
   });
 
-  thresholdSlider.addEventListener('input', ()=>{
-    thresholdVal.textContent = thresholdSlider.value;
-    update();
-  });
+  // ---- Web Bluetooth ----
+document.getElementById('btnBleConnect')
+  .addEventListener('click', async () => {
 
-  // ---- Web Bluetooth(雛形) ----
-  document.getElementById('btnBleConnect').addEventListener('click', async ()=>{
-    if(!navigator.bluetooth){ log('この端末/ブラウザは Web Bluetooth 非対応です(iOS Safari非対応)'); return; }
+    if(!navigator.bluetooth){
+      log('この端末/ブラウザはWeb Bluetooth非対応です');
+      return;
+    }
+
     try{
+
+      // 接続するデバイスを選択
       bleDevice = await navigator.bluetooth.requestDevice({
         acceptAllDevices: true,
         optionalServices: [BLE_SERVICE_UUID]
       });
 
-      bleDevice.addEventListener('gattserverdisconnected', ()=>{
-        log('Bluetooth接続を切断しました');
-        document.getElementById('btnBleSend').disabled = true;
-        
+      bleDevice.addEventListener(
+        'gattserverdisconnected',
+        () => {
+          log('Bluetooth接続を切断しました');
 
-        vibrationActive = false;
-      });
+          bleChar = null;
+          lastSentBearing = null;
 
-      log('デバイス選択: '+(bleDevice.name || 'unknown'));
+          document.getElementById('btnBleSend').disabled = true;
+        }
+      );
+
+      log('デバイス選択: ' + (bleDevice.name || 'unknown'));
       log('GATT接続開始');
+
       const server = await bleDevice.gatt.connect();
+
       log('GATT接続成功');
 
-      log('サービス取得開始');
-      const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+      // サービス取得
+      const service = await server.getPrimaryService(
+        BLE_SERVICE_UUID
+      );
+
       log('サービス取得成功');
 
-      log('キャラクタリスティック取得開始');
-      bleChar = await service.getCharacteristic(BLE_CHAR_UUID);
+      // キャラクタリスティック取得
+      bleChar = await service.getCharacteristic(
+        BLE_CHAR_UUID
+      );
+
       log('キャラクタリスティック取得成功');
-      log('接続完了。送信可能です。');
+      log('Bluetooth接続完了。目的地方位を送信できます。');
+
       document.getElementById('btnBleSend').disabled = false;
 
+      // 接続前にGPS・目的地が取得済みなら、すぐ送信
+      lastSentBearing = null;
       update();
 
-      log('接続失敗: '+e.message);
-    }
-  });
-
-  document.getElementById('btnBleSend').addEventListener('click', async ()=>{
-    if(!bleChar || !bleDevice || !bleDevice.gatt || !bleDevice.gatt.connected){
-      log('Bluetooth接続がまだありません');
-      return;
-    }
-    if(targetLat==null || selfHeadingDeg==null){
-      log('送信できるデータがまだありません');
-      return;
-    }
-    const bearing = bearingTo(selfLat,selfLng,targetLat,targetLng);
-    const diff = Math.round((angleDiff(selfHeadingDeg,bearing)+360)%360);
-    const threshold = Number(thresholdSlider.value);
-    const aligned = Math.abs(angleDiff(selfHeadingDeg,bearing)) <= threshold;
-    const intensity = aligned ? Math.max(0, 255 - Math.abs(angleDiff(selfHeadingDeg,bearing))*10) : 0;
-
-    try{
-      await bleChar.writeValue(new TextEncoder().encode(`VIBRATE:${Math.round(intensity)}:${diff}`));
-      vibrationActive = aligned && intensity > 0;
-      vibrationSuppressed = false;
-      log(`送信: diff=${diff}° intensity=${Math.round(intensity)}`);
     }catch(e){
-      log('送信失敗: '+e.message);
+
+      log('接続失敗: ' + e.message);
+
     }
   });
 
-  document.getElementById('btnBleStop').addEventListener('click', async ()=>{
-    if(!bleChar || !bleDevice || !bleDevice.gatt || !bleDevice.gatt.connected){
-      log('Bluetooth接続がまだありません');
+// 目的地方位を手動送信するボタン
+document.getElementById('btnBleSend')
+  .addEventListener('click', () => {
+
+    if(selfLat == null || selfLng == null ||
+       targetLat == null || targetLng == null){
+      log('現在地または目的地が設定されていません');
       return;
     }
-    if(sendBleCommand('STOP')){
-      vibrationActive = false;
-      vibrationSuppressed = true;
-    }
+
+    const bearing = bearingTo(
+      selfLat, selfLng,
+      targetLat, targetLng
+    );
+
+    sendTargetBearing(bearing);
   });
 
 
