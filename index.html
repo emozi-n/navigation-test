@@ -190,7 +190,7 @@
     </div>
   </div>
   <div class="connection-options">
-    <h2>接続方法を選択</h2>
+    <!-- <h2>接続方法を選択</h2> -->
     <div>
       <!-- <button id="wifiButton" type="button">WiFi接続でナビ開始</button> -->
       <button id="bluetoothButton" type="button">Bluetooth接続でナビ開始</button>
@@ -219,9 +219,9 @@
       window.location.href = `${page}?${params.toString()}`;
     }
 
-    document.getElementById("wifiButton").addEventListener("click", () => {
-      openNavigation("navi_WiFi_1002.html");
-    });
+    //document.getElementById("wifiButton").addEventListener("click", () => {
+      //openNavigation("navi_WiFi_1002.html");
+    //});
     document.getElementById("bluetoothButton").addEventListener("click", () => {
       openNavigation("navi_bluetooth_tijiki.html");
     });
